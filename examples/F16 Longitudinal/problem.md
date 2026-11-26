@@ -28,7 +28,7 @@ recreating the tables or importing another F-16 model.
 
 ### Requested work
 
-Create the controller initialization function and a Markdown report explaining
+Create the controller initialization script and a Markdown report explaining
 the decisions and remaining assumptions. Add a function to produce the
 controller's model matrices if needed. Ask me about unspecified design choices
 that are needed to complete the initialization.

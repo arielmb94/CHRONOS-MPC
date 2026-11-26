@@ -11,20 +11,27 @@ shared by initialization and online operation, and a concise `config.md`.
 Adapt existing artifacts when revising a configuration. Preserve the user's
 chosen scope, modeling preferences, and execution permissions.
 
+Limit the configuration to the CHRONOS initialization of the supplied
+problem. Each ingredient must follow from the problem, an explicit user
+decision, or a CHRONOS API requirement. Preserve the scenario, objectives,
+constraints, and scheduling assumptions. Document the effect of any
+necessary representation choice in `config.md`. If a missing decision
+would change the meaning of the problem, ask before encoding a choice.
+
 ## 1. Read the problem and the CHRONOS interfaces
 
-Locate the CHRONOS repository and follow its applicable `AGENTS.md` files.
-Read the problem definition and these documents relative to the repository,
-using their current equivalents if paths have moved.
+Before choosing a formulation, read the problem definition and all of the
+following documents relative to the repository. Use their current equivalents
+if paths have moved.
 
 - `docs/user-guide/chronos-overview.md`
 - `docs/user-guide/from-nonlinear-problems-to-lpv-mpc.md`
 - `docs/user-guide/configuring-the-mpc-controller.md`
 - `docs/api/init/index.md`
 
-Consult `docs/user-guide/solving-and-updating-the-mpc.md` for the online
-interface. Use the public guides and MATLAB function help for the API calls
-you use. If they disagree on behavior that affects the configuration,
+Read the relevant sections of `docs/user-guide/solving-and-updating-the-mpc.md`
+before documenting the online interface. Check each selected API call against
+the public guide and its MATLAB help. If they disagree on behavior that affects the configuration,
 surface the discrepancy and ask before relying on either interpretation.
 Treat examples as illustrations. Exclude `solver/`, `*.mlx`, and `*.asv`
 from file listings, searches, and inspection.
@@ -49,13 +56,7 @@ current problem's dynamics and objective.
 
 ## 2. Translate the dynamics
 
-Express the prediction model in a supported continuous or discrete form,
-
-$$
-M(\rho)\dot x=A_c(\rho)x+B_c(\rho)u+B_{dc}(\rho)d,
-\qquad
-x_{k+1}=A_kx_k+B_ku_k+B_{d,k}d_k.
-$$
+Express the prediction model in a supported continuous or discrete form.
 
 Preserve the specified state and input ordering, units, force signs, and
 coordinates. For second-order equations, include the kinematic rows in the
@@ -101,13 +102,14 @@ forecast. Check whether discretization creates artificial growth, masks
 a real instability, or materially changes modal damping or oscillation
 frequency over the prediction horizon.
 
-If the default materially distorts a relevant mode, compare supported
-alternatives. Backward Euler can overdamp an oscillation or mask a weak
-instability. Consider Tustin when preserving oscillation and damping
-behavior matters. Respect an explicitly requested method and explain any
-material distortion it introduces. Document the chosen method, the
-operating points checked, and the findings. Use algebraic checks when
-runtime validation is outside the task scope.
+Select a non-Forward-Euler method only when there is clear evidence that
+Forward Euler materially distorts a relevant mode at the configured sample
+time, such as the required pole-map check or authorized runtime validation.
+Do not treat a general modeling preference as sufficient evidence. An
+explicit user preference for a discretization method is hard evidence and
+may determine the choice. Document the chosen
+method, the evidence, the operating points checked, and the findings. Use
+algebraic checks when runtime validation is outside the task scope.
 
 ## 3. Check controllability
 
@@ -135,32 +137,29 @@ requested regulation problem. Use analytical reasoning or permitted
 algebraic evaluation and distinguish a nominal result from a domain-wide
 proof.
 
-If translation loses a required control path, investigate another
-factorization or a local approximation before proceeding. Explain a
-material formulation choice to the user when their direction is needed.
-When the user explicitly accepts a limited formulation, implement it and
-describe its consequences in the configuration report.
+Correct errors in translating the supplied problem. If a check reveals a
+limitation of the faithfully translated initialization, state in `config.md`
+when it occurs and which requirement it affects. Leave the response to the
+online implementation. The finding alone does not authorize changing the
+MPC or introducing a workaround.
 
 ## 4. Map objectives and constraints
 
-Choose only ingredients justified by the requested behavior.
-
-| Requirement | Relevant initialization API |
-| --- | --- |
-| Track an output or affine combination | `init_mpc_output`, `init_mpc_Tracking_cost` |
-| Penalize input effort or a linear input cost | `init_mpc_Control_cost` |
-| Penalize successive input increments | `init_mpc_ControlRate_cost` |
-| Penalize a custom affine signal | `init_mpc_Custom_cost` |
-| Add a full-state terminal objective | `init_mpc_ter_ingredients` or `init_mpc_ter_ingredients_dlqr` |
-| Bound states, controls, increments, or outputs | Corresponding state, control, control-rate, or output constraint initializer |
-| Bound a selected or custom affine quantity | `init_mpc_custom_cnstr` |
+Use the initialization API index to select only ingredients justified by
+the requested behavior.
 
 The default output is the full state. Use an output selector for partial
-tracking and a custom signal to bound selected components independently.
-Custom cost and constraint signals can combine state, current input,
-previous input, and their dedicated known inputs. Handle their dependence
-at initial, interior, and terminal stages according to the current API.
-CHRONOS minimizes its objective. To maximize a supported linear term
+tracking. When strictly more than half of the state components have specified
+bounds, prefer `init_mpc_state_cnstr` over a custom selector for performance
+in CHRONOS. Fill each unspecified lower or upper state bound with a large
+finite limit chosen in that state's physical units, and set its corresponding
+`qv_min` or `qv_max` entry to `0.1`. This penalty applies only to invented
+bound entries; retain the usual penalty rules for specified bounds. Do not
+ask the user to approve this choice. Inform them of the invented limits and
+their values as implementation assumptions. Otherwise, use a custom signal
+to bound selected state components independently.
+Check which terms of each custom cost or constraint signal are active at
+initial, interior, and terminal stages. To maximize a supported linear term
 $w^\top z$, set the custom linear weight `qz = -w`.
 
 For quadratic costs, write each component weight as `w_i / s_i^2`, where
@@ -179,10 +178,18 @@ slack penalties separately; their scales are not squared.
 
 CHRONOS control and control-rate bounds are hard. State, output, and custom
 bounds use penalized soft slacks. Use the CHRONOS default penalties unless
-the problem explicitly requires a bound to be respected. In that case,
-set a higher explicit penalty only for the affected side and components.
+the problem explicitly requires a bound to be respected or violations to
+be penalized more strongly. For each affected side and component, verify
+that the chosen penalty exceeds the effective default that the builder
+would assign with the configured tracking weights.
 A finite penalty still permits violations.
 
+When a soft constraint is deemed critical, proceed without asking whether
+soft enforcement is sufficient or requesting confirmation to continue. The
+only response to its criticality is to explain once that the constraint is
+implemented as soft and that the user can increase its associated slack cost
+to penalize violations more strongly. Do not propose alternative enforcement
+mechanisms solely because the constraint is soft.
 When any active side uses the default for all its components, define `qv`
 once in the initialization script:
 
@@ -236,8 +243,12 @@ absent. A fixed nonzero known-input selector with a zero initial input can
 preserve a channel that will be needed online. Keep constant coefficients
 and known signals structurally consistent with the intended online use.
 
-Before calling `build_chronos_mpc`, check the assembled dynamics against
-the problem equations at a matching schedule. For a continuous model,
+Perform the required verification checks during generation and record their
+evidence in `config.md`. Include executable verification in the delivered
+initializer only when the user explicitly requests checks in that script.
+
+Check the assembled dynamics against the problem equations at a matching
+schedule. For a continuous model,
 substitute the scheduled state, input, and known inputs into the right-hand
 side and verify that it equals the physical derivative multiplied by the
 mass matrix, when present. For a directly specified discrete model, compare
@@ -263,37 +274,41 @@ Follow the initialization dependency order.
 5. Call `build_chronos_mpc` with the actual initial state, previous applied
    input, and configured optional known inputs or rollout reference.
 
-Check the builder's positional arguments. Its current optional arguments
-are `d_in`, `dh_in`, and the rollout state reference `x_ref`. Supply custom
-cost known inputs through `dz_in` at solve time.
+Check the builder's positional arguments against its current signature.
+Supply tracking references and custom-cost known inputs at solve time.
 
 Retain the returned structure from every call. Make the example folder and
-required CHRONOS functions discoverable on the MATLAB path. The builder's
-optional rollout reference guides initialization when a gain is available.
-Tracking references are supplied through the solve interface.
+required CHRONOS functions discoverable on the MATLAB path.
 
 Check dimensions and stage alignment against the help for each API
-argument, starting with its first column or page.
-
-| Data | Physical stages or layout |
-| --- | --- |
-| Dynamics and known-input forecasts (`d_in`, `dz_in`, `dh_in`) | $k=0,\ldots,N-1$ |
-| Controls and control increments | $k=0,\ldots,N-1$ |
-| Predicted states | $k=1,\ldots,N$ |
-| Tracking weights (`Qe`) | Pages start at $k=1$. Eligible $k=0$ rows reuse the first page. |
-| Vector profiles | One column per supplied stage |
-| Matrix profiles | One third-dimension page per supplied stage |
+argument. Verify the physical stage of the first column or page, any
+stage-0 reuse, and terminal coverage.
 
 Pass one matrix page or vector column per constant quantity. Pass multiple
 dynamics or signal-model coefficient pages only for an explicit stage-varying
-schedule. CHRONOS repeats the last supplied stage of a short profile and
-ignores excess stages. Supply full required coefficients to continuous-model
-updates. The build fixes horizon length, dimensions, and enabled ingredients.
+schedule. Supply full required coefficients to continuous-model updates.
 
 ## 6. Explain the configuration and verify delivery
 
 Use a compact ingredient table, equations, and short paragraphs in `config.md`.
 Use `$...$` for inline math and `$$` on separate lines for display math.
+Give the report a case-specific title and use these section headings in order.
+
+| Section | Content |
+| --- | --- |
+| Scenario and assumptions | Initial conditions, sample time, horizon, tuning assumptions, and modeling decisions. |
+| Prediction model | Dynamics, scheduling variables, and shared coefficient functions with their inputs, outputs, and stage alignment. |
+| Objectives and bounds | Map problem requirements to outputs, costs, and bounds. For each critical constraint, state the physical requirement, the implemented condition, and what satisfying that condition establishes, including any assumptions about slack or sampling. |
+| Discretization and control authority | Give the discretization used, controllability or reachability findings, their conditions, and any control-path limitations. |
+| Online inputs | Give the shapes and time origins of measurements, actual previous input, references, and forecasts. Identify which inputs determine each coefficient to refresh. |
+| Verification and limitations | State once which checks ran, including MATLAB and closed-loop execution status. For each requested closed-loop metric, give its measured value and units when available or mark it pending. |
+
+For numerical pole and rank results, identify the operating points by value
+or by a reproducible schedule. For pole comparisons, give the sample interval,
+the quantity compared, and the time span over which the difference is reported.
+For numerical rank, identify the matrix and its rank tolerance or smallest
+singular value. For horizon reachability, specify the stages used. An algebraic
+rank proof with its domain of validity also satisfies the rank check.
 
 ### Mandatory analytical matrix documentation
 
@@ -321,26 +336,16 @@ omission and dimensions. When coefficients vary across the horizon, show
 their indexed expressions and how each `rho_k` or forecast column or page
 is obtained.
 
-Also include the following items in `config.md`.
-
-- Initial conditions, sample time, horizon, tuning assumptions, and modeling
-  decisions.
-- Problem requirements mapped to CHRONOS objectives, outputs, and bounds.
-- Controllability findings, their conditions, and any control-path limitations.
-- Shared function names, inputs, outputs, and stage alignment.
-- Required online measurements, actual previous input, references, forecasts,
-  and coefficients to refresh, including their shapes and time origins.
-
-Use prose and tables for online operations. Include no code snippets in
+Describe the online interface established by initialization. Leave decisions
+about handling reported limitations to the online implementation.
+Use prose and tables for the interface. Include no code snippets in
 `config.md`. Link to the initialization script and coefficient functions.
 Keep the report generic to the current control problem and omit process
 history or duplicated source inventories.
 
-Explain the online signal channels precisely. `d_in` is shared by dynamics
-and outputs, `dz_in` belongs to custom costs, and `dh_in` belongs to custom
-constraints. Empty reference or forecast inputs generally retain stored
-values. Explicit zero arrays refresh them to zero. Terminal reference
-handling follows the configured shortcut. Tell the caller to retain the
+Identify the solve argument for each configured reference and known input.
+Explain the effect of empty inputs, explicit zeros, and the configured
+terminal-reference rule. Tell the caller to retain the
 returned `mpc` and provide the input actually applied at the next sample.
 
 Before delivery, statically review the final MATLAB initialization against
