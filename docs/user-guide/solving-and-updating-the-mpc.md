@@ -11,6 +11,9 @@ The following sections explain each ingredient's online interface. Continue
 to [Your first controller](your-first-controller.md) for a plant-based
 walkthrough that brings configuration and online operation together.
 
+To learn how to combine model updates and solver calls for nonlinear MPC,
+see [Nonlinear MPC in CHRONOS](../advanced-guide/nonlinear-mpc-in-chronos.md).
+
 ```{contents}
 :local:
 :depth: 2
@@ -101,6 +104,11 @@ those dimensions, redefine and rebuild the controller.
 The model coefficients may change as your system moves to a new operating
 point or as you evaluate a new LPV schedule. Use the model update functions
 below to pass these new coefficients to CHRONOS before solving again.
+
+You can build the schedule from the current measurement, use predictions
+from the previous sample, or refine it with another solve at the same
+sample. For a walkthrough of these three strategies, see
+[Nonlinear MPC in CHRONOS](../advanced-guide/nonlinear-mpc-in-chronos.md).
 
 For the discrete-time dynamics, output, custom-cost, and custom-constraint
 updaters, you only need to supply coefficients that have changed: pass `[]`

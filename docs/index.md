@@ -55,6 +55,10 @@ for the next sample.
 [Solving and updating the MPC](user-guide/solving-and-updating-the-mpc.md)
 connects these steps and explains which data can change online.
 
+Once you are familiar with building and running a controller, continue to
+the [Advanced Guide](advanced-guide/index.md). Its first chapter shows how
+to build three nonlinear MPC strategies from the CHRONOS ingredients.
+
 ## Find a function
 
 The [API reference](api/index.md) provides function signatures, argument
@@ -82,5 +86,6 @@ For questions or collaboration, contact
 
 Home <self>
 User Guide <user-guide/index>
+Advanced Guide <advanced-guide/index>
 API reference <api/index>
 ```
