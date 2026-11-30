@@ -225,9 +225,13 @@ Scope stability and performance claims to the analysis performed.
 ## 5. Implement shared coefficient functions and initialization
 
 Put the coefficient calculations in separate callable MATLAB functions,
-used by the initialization script and available to online callers. Prefer
-one-stage functions with fixed-size inputs and outputs. Horizon callers
-assemble matrix pages and signal columns in preallocated arrays. Include
+used by the initialization script and available to online callers. Every
+model helper (dynamics, output, custom cost `z`, or custom constraint `h`)
+must accept only fixed-size inputs for one stage and return one matrix per
+coefficient and one column per offset. Never accept or return horizon
+profiles in these helpers. Call each helper once for a frozen initialization.
+For a stage-varying online schedule, the caller must loop over stages and
+assemble the results in preallocated arrays. Include
 state-dependent custom signal or constraint coefficients in shared
 functions when they need reevaluation online.
 
