@@ -4,8 +4,9 @@ function mpc = build_chronos_mpc(mpc,x_prev,u_prev,d_in,dh_in,x_ref)
 % the MPC solver and initializes costs and constraint structures based on
 % initialization data. 
 %
-%   mpc = BUILD_CHRONOS_MPC(mpc, x_prev, u_prev) calculates a strictly feasible
-%   initial iterate using a system rollout.
+%   mpc = BUILD_CHRONOS_MPC(mpc, x_prev, u_prev) builds the costs and
+%   constraint structures and seeds a stage-local iterate using a system
+%   rollout. Call after completing the MPC definition.
 %
 %   mpc = BUILD_CHRONOS_MPC(mpc, x_prev, u_prev, d_in, dh_in, x_ref) allows the
 %   inclusion of reference trajectories and measured disturbances.
@@ -53,11 +54,23 @@ end
     % assign constraints rows
     mpc = assign_inequalities(mpc);
 
+    validate_cost_weights(mpc);
+
     % init soft slacks cost
     mpc = set_soft_cost_qv(mpc);
 
     % init costs
     mpc = init_costs(mpc);
+
+    mpc.reset_state = false;
+    if ~(isnumeric(mpc.t) || islogical(mpc.t)) || ~isscalar(mpc.t) || ...
+            ~isreal(mpc.t) || ~isfinite(mpc.t) || mpc.t <= 0
+        error('CHRONOS:InvalidBarrierParameter', ...
+            'The build-time barrier parameter t must be a finite positive real scalar.');
+    end
+    mpc.reset_eta_0 = build_reset_eta(mpc.t,mpc.grad_qv_0,size(mpc.v_0),'grad_qv_0');
+    mpc.reset_eta_k = build_reset_eta(mpc.t,mpc.grad_qv_k,size(mpc.v_k),'grad_qv_k');
+    mpc.reset_eta_ter = build_reset_eta(mpc.t,mpc.grad_qv_ter,size(mpc.v_ter),'grad_qv_ter');
 
     % preallocate fixed-size Riccati workspace for the online Newton solve
     mpc = preallocate_riccati(mpc);
@@ -80,6 +93,21 @@ end
     
 end
 
+function eta = build_reset_eta(t,grad_qv,slack_size,weight_name)
+
+if ~isreal(grad_qv) || any(~isfinite(grad_qv(:))) || any(grad_qv(:) <= 0)
+    error('CHRONOS:InvalidSlackPenalty', ...
+        'Slack weights in %s must be real, finite, and strictly positive.',weight_name);
+end
+
+eta = reshape(1 ./ (t .* grad_qv),slack_size);
+if any(~isfinite(eta(:))) || any(eta(:) <= 0)
+    error('CHRONOS:InvalidSlackPenalty', ...
+        'Slack weights in %s must give finite positive reciprocals 1/(t*qv).',weight_name);
+end
+
+end
+
 function mpc = initialize_inequality_slacks(mpc)
 
 if isempty(mpc.g_0) && isempty(mpc.g_k) && isempty(mpc.g_ter)
@@ -98,14 +126,12 @@ mpc = inequality_residuals(mpc,mpc.g_0,mpc.g_k,mpc.g_ter,...
     mpc.has_y_cnstr,mpc.has_h_cnstr);
 
 [mpc.g_0,mpc.v_0] = initialize_inequality_slacks_local(...
-    mpc.g_0,mpc.v_0,mpc.ri_0,mpc.v_rows_0,mpc.slack_epsilon);
+    mpc.g_0,mpc.v_0,mpc.ri_0,mpc.v_rows_0,mpc.reset_eta_0,mpc.slack_epsilon);
 [mpc.g_k,mpc.v_k] = initialize_inequality_slacks_local(...
-    mpc.g_k,mpc.v_k,mpc.ri_k,mpc.v_rows_k,mpc.slack_epsilon);
+    mpc.g_k,mpc.v_k,mpc.ri_k,mpc.v_rows_k,mpc.reset_eta_k,mpc.slack_epsilon);
 
-mpc.g_ter(:) = max(-mpc.ri_ter,mpc.slack_epsilon);
 if ~isempty(mpc.v_ter)
-    mpc.g_ter(:) = mpc.slack_epsilon + max(-mpc.ri_ter,0);
-    mpc.v_ter(:) = mpc.slack_epsilon + max(mpc.ri_ter,0);
+    [mpc.g_ter,mpc.v_ter] = seed_soft_slacks(mpc.ri_ter,mpc.reset_eta_ter);
 end
 
 mpc = inequality_residuals(mpc,mpc.g_0,mpc.g_k,mpc.g_ter,...
@@ -114,14 +140,31 @@ mpc = inequality_residuals(mpc,mpc.g_0,mpc.g_k,mpc.g_ter,...
 
 end
 
-function [g,v] = initialize_inequality_slacks_local(g,v,ri,v_rows,epsilon)
+function [g,v] = initialize_inequality_slacks_local(g,v,ri,v_rows,eta,epsilon)
+
+if isempty(g)
+    return
+end
 
 g(:,:) = max(-ri,epsilon);
 if ~isempty(v)
-    ri_soft = ri(v_rows,:);
-    g(v_rows,:) = epsilon + max(-ri_soft,0);
-    v(:,:) = epsilon + max(ri_soft,0);
+    [g_soft,v_soft] = seed_soft_slacks(ri(v_rows,:),eta);
+    g(v_rows,:) = g_soft;
+    v(:,:) = v_soft;
 end
+
+end
+
+function [g,v] = seed_soft_slacks(c,eta)
+
+abs_c = abs(c);
+scale = max(abs_c,eta);
+scaled_c = abs_c ./ scale;
+scaled_eta = eta ./ scale;
+margin = eta + eta .* (2 .* scaled_eta ./ ...
+    (sqrt(scaled_c.^2 + 4 .* scaled_eta.^2) + scaled_c));
+g = margin + max(-c,0);
+v = margin + max(c,0);
 
 end
 

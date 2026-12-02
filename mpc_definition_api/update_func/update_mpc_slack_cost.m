@@ -17,7 +17,8 @@ function mpc = update_mpc_slack_cost(mpc, cnstr, qv_min, qv_max)
 %   A penalty may be a scalar, an n-by-1 vector, or a time-varying n-by-L
 %   matrix, where n is nx, ny, or nh for the selected constraint and L is
 %   the number of supplied horizon stages. If L < N, the last supplied
-%   column is reused for the remaining stages.
+%   column is reused for the remaining stages. Supply finite, strictly
+%   positive penalties.
 %
 %   Inputs:
 %     mpc     - Built CHRONOS MPC structure.
@@ -32,66 +33,141 @@ function mpc = update_mpc_slack_cost(mpc, cnstr, qv_min, qv_max)
 %
 %       mpc = update_mpc_slack_cost(mpc, mpc.x_cnstr, qv_min, []);
 
-% Note: The struct fields cnstr.qv_min and cnstr.qv_max are intentionally 
-% NOT updated here to maintain a clean single-output API (returning only mpc). 
-% The underlying solver only requires the updated global mpc.grad_qv vectors.
+if isempty(cnstr)
+    return
+end
+cache_0 = ~isempty(cnstr.use_k0) && ~isempty(mpc.reset_eta_0);
+cache_k = ~isempty(mpc.reset_eta_k);
+cache_ter = ~isempty(cnstr.use_ter) && ~isempty(mpc.reset_eta_ter);
 
-if ~isempty(qv_min) && ~isempty(cnstr) && ~isempty(cnstr.min_limit)
+if ~isempty(qv_min) && ~isempty(cnstr.min_limit)
     if isscalar(qv_min)
-
         if ~isempty(cnstr.use_k0)
-            mpc.grad_qv_0(cnstr.min_row_v_0) = qv_min; 
+            mpc.grad_qv_0(cnstr.min_row_v_0) = qv_min;
         end
-        
-        mpc.grad_qv_k(cnstr.min_row_v_k, :) = qv_min;
-        
+
+        if ~isempty(mpc.grad_qv_k)
+            mpc.grad_qv_k(cnstr.min_row_v_k,:) = qv_min;
+        end
+
         if ~isempty(cnstr.use_ter)
-            mpc.grad_qv_ter(cnstr.min_ineqRow_ter) = qv_min; 
+            mpc.grad_qv_ter(cnstr.min_ineqRow_ter) = qv_min;
+        end
+
+        if cache_0 || cache_k || cache_ter
+            if cache_0
+                penalty = mpc.grad_qv_0(cnstr.min_row_v_0(1));
+            elseif cache_k
+                penalty = mpc.grad_qv_k(cnstr.min_row_v_k(1),1);
+            else
+                penalty = mpc.grad_qv_ter(cnstr.min_ineqRow_ter(1));
+            end
+            eta_min = 1 ./ (mpc.t .* penalty);
+            if cache_0
+                mpc.reset_eta_0(cnstr.min_row_v_0) = eta_min;
+            end
+            if cache_k
+                mpc.reset_eta_k(cnstr.min_row_v_k,:) = eta_min;
+            end
+            if cache_ter
+                mpc.reset_eta_ter(cnstr.min_ineqRow_ter) = eta_min;
+            end
         end
     else
-        % Initial stage (k = 0)
         if ~isempty(cnstr.use_k0)
-            mpc.grad_qv_0(cnstr.min_row_v_0) = qv_min(cnstr.rows_k0, 1); 
+            mpc.grad_qv_0(cnstr.min_row_v_0) = qv_min(cnstr.rows_k0,1);
+            if cache_0
+                mpc.reset_eta_0(cnstr.min_row_v_0) = ...
+                    1 ./ (mpc.t .* mpc.grad_qv_0(cnstr.min_row_v_0));
+            end
         end
-        
-        % Intermediate stages (k = 1 ... N-1)
-        mpc.grad_qv_k(cnstr.min_row_v_k, :) = fill_vec(mpc.grad_qv_k(cnstr.min_row_v_k, :), qv_min, 1);
-        
-        % Terminal stage (k = N)
+
+        if ~isempty(mpc.grad_qv_k)
+            mpc.grad_qv_k(cnstr.min_row_v_k,:) = ...
+                fill_vec(mpc.grad_qv_k(cnstr.min_row_v_k,:),qv_min,1);
+            if cache_k
+                for k = 1:size(mpc.grad_qv_k,2)
+                    for i = 1:numel(cnstr.min_row_v_k)
+                        row = cnstr.min_row_v_k(i);
+                        mpc.reset_eta_k(row,k) = 1 ./ (mpc.t .* mpc.grad_qv_k(row,k));
+                    end
+                end
+            end
+        end
+
         if ~isempty(cnstr.use_ter)
-            ter_col = size(qv_min, 2);
-            if ter_col > mpc.N, ter_col = mpc.N; end
-            mpc.grad_qv_ter(cnstr.min_ineqRow_ter) = qv_min(cnstr.rows_ter, ter_col);
+            ter_col = min(size(qv_min,2),mpc.N);
+            mpc.grad_qv_ter(cnstr.min_ineqRow_ter) = qv_min(cnstr.rows_ter,ter_col);
+            if cache_ter
+                mpc.reset_eta_ter(cnstr.min_ineqRow_ter) = ...
+                    1 ./ (mpc.t .* mpc.grad_qv_ter(cnstr.min_ineqRow_ter));
+            end
         end
     end
 end
 
-if ~isempty(qv_max) && ~isempty(cnstr) && ~isempty(cnstr.max_limit)
+if ~isempty(qv_max) && ~isempty(cnstr.max_limit)
     if isscalar(qv_max)
-        % Fully vectorized scalar assignment
         if ~isempty(cnstr.use_k0)
-            mpc.grad_qv_0(cnstr.max_row_v_0) = qv_max; 
+            mpc.grad_qv_0(cnstr.max_row_v_0) = qv_max;
         end
-        
-        mpc.grad_qv_k(cnstr.max_row_v_k, :) = qv_max;
-        
+
+        if ~isempty(mpc.grad_qv_k)
+            mpc.grad_qv_k(cnstr.max_row_v_k,:) = qv_max;
+        end
+
         if ~isempty(cnstr.use_ter)
-            mpc.grad_qv_ter(cnstr.max_ineqRow_ter) = qv_max; 
+            mpc.grad_qv_ter(cnstr.max_ineqRow_ter) = qv_max;
+        end
+
+        if cache_0 || cache_k || cache_ter
+            if cache_0
+                penalty = mpc.grad_qv_0(cnstr.max_row_v_0(1));
+            elseif cache_k
+                penalty = mpc.grad_qv_k(cnstr.max_row_v_k(1),1);
+            else
+                penalty = mpc.grad_qv_ter(cnstr.max_ineqRow_ter(1));
+            end
+            eta_max = 1 ./ (mpc.t .* penalty);
+            if cache_0
+                mpc.reset_eta_0(cnstr.max_row_v_0) = eta_max;
+            end
+            if cache_k
+                mpc.reset_eta_k(cnstr.max_row_v_k,:) = eta_max;
+            end
+            if cache_ter
+                mpc.reset_eta_ter(cnstr.max_ineqRow_ter) = eta_max;
+            end
         end
     else
-        % Initial stage (k = 0)
         if ~isempty(cnstr.use_k0)
-            mpc.grad_qv_0(cnstr.max_row_v_0) = qv_max(cnstr.rows_k0, 1); 
+            mpc.grad_qv_0(cnstr.max_row_v_0) = qv_max(cnstr.rows_k0,1);
+            if cache_0
+                mpc.reset_eta_0(cnstr.max_row_v_0) = ...
+                    1 ./ (mpc.t .* mpc.grad_qv_0(cnstr.max_row_v_0));
+            end
         end
-        
-        % Intermediate stages (k = 1 ... N-1)
-        mpc.grad_qv_k(cnstr.max_row_v_k, :) = fill_vec(mpc.grad_qv_k(cnstr.max_row_v_k, :), qv_max, 1);
-        
-        % Terminal stage (k = N)
+
+        if ~isempty(mpc.grad_qv_k)
+            mpc.grad_qv_k(cnstr.max_row_v_k,:) = ...
+                fill_vec(mpc.grad_qv_k(cnstr.max_row_v_k,:),qv_max,1);
+            if cache_k
+                for k = 1:size(mpc.grad_qv_k,2)
+                    for i = 1:numel(cnstr.max_row_v_k)
+                        row = cnstr.max_row_v_k(i);
+                        mpc.reset_eta_k(row,k) = 1 ./ (mpc.t .* mpc.grad_qv_k(row,k));
+                    end
+                end
+            end
+        end
+
         if ~isempty(cnstr.use_ter)
-            ter_col = size(qv_max, 2);
-            if ter_col > mpc.N, ter_col = mpc.N; end
-            mpc.grad_qv_ter(cnstr.max_ineqRow_ter) = qv_max(cnstr.rows_ter, ter_col);
+            ter_col = min(size(qv_max,2),mpc.N);
+            mpc.grad_qv_ter(cnstr.max_ineqRow_ter) = qv_max(cnstr.rows_ter,ter_col);
+            if cache_ter
+                mpc.reset_eta_ter(cnstr.max_ineqRow_ter) = ...
+                    1 ./ (mpc.t .* mpc.grad_qv_ter(cnstr.max_ineqRow_ter));
+            end
         end
     end
 end

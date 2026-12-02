@@ -35,6 +35,10 @@ else
     qv = mpc.qv;
 end
 
+if isscalar(qv) && qv == 0
+    qv = mpc.qv;
+end
+
 if ~isempty(cnstr.min_limit)
     if ~isempty(cnstr.use_k0)
         if ~any(cnstr.qv_min_0(:))

@@ -128,9 +128,9 @@ uh_prev = 0;
 uv_prev = 0;
 
 x_outer = [Omh;Thth;Omv;Thtv-Thtv0];
-mpc = build_chronos_mpc(mpc,x_outer,omega_ref_prev,uv_prev);
 outer_barrier_parameter = 500;
 mpc.t = outer_barrier_parameter;
+mpc = build_chronos_mpc(mpc,x_outer,omega_ref_prev,uv_prev);
 
 mpc_h = build_chronos_mpc(mpc_h,Wh,uh_prev);
 mpc_v = build_chronos_mpc(mpc_v,Wv,uv_prev);

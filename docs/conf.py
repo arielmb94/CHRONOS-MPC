@@ -48,6 +48,8 @@ _api_source_paths = (
     "mpc_definition_api/init_func/init_mpc_ter_ingredients.m",
     "mpc_definition_api/init_func/init_mpc_ter_ingredients_dlqr.m",
     "mpc_definition_api/init_func/build_chronos_mpc.m",
+    "mpc_definition_api/update_func/update_mpc_effort.m",
+    "mpc_definition_api/update_func/update_mpc_reset_states.m",
     "mpc_definition_api/update_func/update_mpc_dynamics.m",
     "mpc_definition_api/update_func/update_mpc_dyn_continuous_forward.m",
     "mpc_definition_api/update_func/update_mpc_dyn_continuous_backward.m",

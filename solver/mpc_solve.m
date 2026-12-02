@@ -114,6 +114,15 @@ end
 % update dynamics equality RHS
 mpc = update_mpc_beq(mpc,x_prev,mpc.A(:,:,1),mpc.dyn_use_d);
 
+reset_requested = isfield(mpc,'reset_state') && mpc.reset_state;
+if reset_requested
+    mpc.x = reset_state_rollout(mpc.x,x_prev,mpc.u,mpc.A,mpc.B,...
+        mpc.Bd,mpc.d,mpc.dyn_use_d,mpc.N);
+    if ~isempty(mpc.has_du)
+        mpc.xu(:,:) = mpc.u;
+    end
+end
+
 % Set Newton solver condition at start
 continue_Newton = true;
 iter = 0;
@@ -121,6 +130,50 @@ iter = 0;
 mpc = get_mpc_variables(mpc,mpc.has_du,mpc.tracking_cost,mpc.has_y_cnstr,...
                          mpc.has_h_cnstr,mpc.quad_custom_cost,mpc.lin_custom_cost,...
                          x_prev,u_prev);
+
+if reset_requested
+    if ~isempty(mpc.g_0) || ~isempty(mpc.g_k) || ~isempty(mpc.g_ter)
+        if ~isempty(mpc.ri_0)
+            mpc.ri_0(:) = 0;
+        end
+        if ~isempty(mpc.ri_k)
+            mpc.ri_k(:,:) = 0;
+        end
+        if ~isempty(mpc.ri_ter)
+            mpc.ri_ter(:) = 0;
+        end
+
+        if ~isempty(mpc.has_x_cnstr)
+            mpc = inequality_state_wrapper(mpc,mpc.x_cnstr);
+        end
+        if ~isempty(mpc.has_u_cnstr)
+            mpc = inequality_control_wrapper(mpc,mpc.u_cnstr);
+        end
+        if ~isempty(mpc.has_du_cnstr)
+            mpc = inequality_control_rate_wrapper(mpc,mpc.du_cnstr);
+        end
+        if ~isempty(mpc.has_y_cnstr)
+            mpc = inequality_output_wrapper(mpc,mpc.y_cnstr);
+        end
+        if ~isempty(mpc.has_h_cnstr)
+            mpc = inequality_custom_wrapper(mpc,mpc.h_cnstr);
+        end
+
+        if ~isempty(mpc.g_0)
+            [mpc.g_0,mpc.v_0] = reset_stage_slacks(mpc.g_0,mpc.v_0,...
+                mpc.ri_0,mpc.v_rows_0,mpc.reset_eta_0,mpc.slack_epsilon);
+        end
+        if ~isempty(mpc.g_k)
+            [mpc.g_k,mpc.v_k] = reset_stage_slacks(mpc.g_k,mpc.v_k,...
+                mpc.ri_k,mpc.v_rows_k,mpc.reset_eta_k,mpc.slack_epsilon);
+        end
+        if ~isempty(mpc.g_ter)
+            [mpc.g_ter,mpc.v_ter] = reset_terminal_slacks(...
+                mpc.g_ter,mpc.v_ter,mpc.ri_ter,mpc.reset_eta_ter);
+        end
+    end
+    mpc.reset_state = false;
+end
 
 lambda2 = 1;
 
@@ -173,6 +226,52 @@ end
 mpc.lambda2 = lambda2;
 u0 = mpc.u(:,1);
 
+end
+
+function x = reset_state_rollout(x,x_prev,u,A,B,Bd,d,dyn_use_d,N)
+x_k = x_prev;
+for k = 1:N
+    x_k = A(:,:,k)*x_k + B(:,:,k)*u(:,k);
+    if ~isempty(dyn_use_d)
+        x_k = x_k + Bd(:,:,k)*d(:,k);
+    end
+    x(:,k) = x_k;
+end
+end
+
+function [g,v] = reset_stage_slacks(g,v,ri,v_rows,eta,epsilon)
+for k = 1:size(g,2)
+    next_row = 1;
+    for soft_index = 1:numel(v_rows)
+        soft_row = v_rows(soft_index);
+        for row = next_row:soft_row-1
+            g(row,k) = max(-ri(row,k),epsilon);
+        end
+
+        [g_soft,v_soft] = reset_soft_slack(ri(soft_row,k),eta(soft_index,k));
+        g(soft_row,k) = g_soft;
+        v(soft_index,k) = v_soft;
+        next_row = soft_row+1;
+    end
+
+    for row = next_row:size(g,1)
+        g(row,k) = max(-ri(row,k),epsilon);
+    end
+end
+end
+
+function [g,v] = reset_terminal_slacks(g,v,ri,eta)
+for row = 1:numel(g)
+    [g_soft,v_soft] = reset_soft_slack(ri(row),eta(row));
+    g(row) = g_soft;
+    v(row) = v_soft;
+end
+end
+
+function [g,v] = reset_soft_slack(c,eta)
+margin = eta + eta*(eta/(abs(c)+eta));
+g = margin + max(-c,0);
+v = margin + max(c,0);
 end
 
 function [g_0,g_k,g_ter,v_0,v_k,v_ter,u,x,xu,continue_Newton] = ...

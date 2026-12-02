@@ -6,6 +6,8 @@
 :maxdepth: 1
 
 mpc_solve
+update_mpc_effort
+update_mpc_reset_states
 ```
 
 ## Updating models
