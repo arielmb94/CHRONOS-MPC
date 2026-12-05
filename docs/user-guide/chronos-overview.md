@@ -71,7 +71,10 @@ effort, or use different slack penalties at different prediction steps.
 
 ## Next step
 
-The next chapter, [From nonlinear to LPV models](from-nonlinear-problems-to-lpv-mpc.md),
-describes how to prepare a prediction model. The
+The next chapter, [Agent-assisted development](agent-assisted-development.md),
+shows how to use the CHRONOS skills to automate controller configuration and
+online implementation. Continue with
+[From nonlinear to LPV models](from-nonlinear-problems-to-lpv-mpc.md) to learn
+how to prepare a prediction model. The
 [initialization API](../api/init/index.md) and [online API](../api/online/index.md)
 document the functions used to define, update, and solve the controller.

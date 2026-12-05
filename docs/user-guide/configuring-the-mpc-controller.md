@@ -105,6 +105,9 @@ To define your MPC problem in CHRONOS, follow these steps:
 2.  Configure the ingredients your MPC requires
 3.  Call the builder
 
+To automate this workflow, use the local repository skill `chronos-config` providing your model, objectives, and
+operating limits. It generates an initialization script and documents
+the configured ingredients. See [Agent-assisted development](agent-assisted-development.md).
 
 Always start by initializing a CHRONOS MPC structure:
 

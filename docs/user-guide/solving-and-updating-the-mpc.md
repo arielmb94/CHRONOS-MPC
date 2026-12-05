@@ -28,6 +28,10 @@ At each sampling instant:
 3. Update the configured models, weights, or limits that have changed using the update API functions.
 4. Solve with `mpc_solve`, apply the first control action, and retain the returned `mpc`.
 
+You can use the `chronos-online` skill to automate the implementation of this loop for a built
+controller. It connects the configured model updates, references, and
+forecasts to the solver calls. See [Agent-assisted development](agent-assisted-development.md).
+
 ## Solving the MPC problem
 
 At each sampling instant, solve the current problem with

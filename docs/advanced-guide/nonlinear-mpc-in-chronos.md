@@ -20,6 +20,9 @@ previous sample, or refine it using a new solution at the same sample.
 | {ref}`LPV-RTI <nmpc-lpv-rti>` | The current measurement and a forecast for the steps ahead | One |
 | {ref}`LPV-SQP <nmpc-lpv-sqp>` | A starting schedule, then updated predictions from the same sample | Up to a chosen limit |
 
+To implement one of these strategies for your own controller, you can use the provided `chronos-online` skill to generate the model scheduling, update, and solve code.
+See [Agent-assisted development](../user-guide/agent-assisted-development.md).
+
 For online MATLAB examples of all three methods, see {ref}`Putting it in practice <nmpc-putting-it-in-practice>`.
 
 (nmpc-frozen-lpv)=

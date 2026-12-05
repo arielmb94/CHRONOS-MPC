@@ -14,6 +14,9 @@ problem using implementations designed for maximum computational efficiency.
 For a fixed LPV/LTV schedule, every optimum is global. Stage-varying models and custom cost/constraint signals still let you capture rich model and performance behavior.
 ```
 
+To automate this translation for your plant, use the local repository skill `chronos-config` to derive LPV models for the dynamics and signals from your equations or MATLAB model.
+See [Agent-assisted development](agent-assisted-development.md).
+
 After preparing these models, continue to
 [Configuring the MPC controller](configuring-the-mpc-controller.md) to register
 them through the CHRONOS API.
