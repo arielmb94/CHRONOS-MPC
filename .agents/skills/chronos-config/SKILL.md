@@ -42,17 +42,16 @@ Extract the following from the problem before choosing a formulation.
 | --- | --- |
 | Physical model | Equations, parameter values, units, signs, coordinates, and operating domain |
 | State and actuation | State order, control order, measurements or estimates, and actuator behavior |
-| Scenario | Initial state, previous applied input, sampling interval, target, and imposed operating changes |
+| Scenario | Initial state, complete previous controller input, sampling interval, target, and imposed operating changes |
 | Objectives | Tracked quantities, effort, increments, custom performance signals, and terminal goals |
 | Limits | Lower and upper bounds, required enforcement, permitted relaxation, and slack priorities |
 | Scheduling and forecasts | Measured parameters, available future profiles, and predicted quantities used to evaluate coefficients |
 
 Ask concise, bundled questions about material omissions, ambiguities, or
 unsupported requirements. Continue independent modeling while waiting.
-Offer explicit tunable starting choices for an unspecified horizon or
-weights when reasonable. Record chosen defaults and their units. Reuse
-choices already authorized in the conversation and adapt them to the
-current problem's dynamics and objective.
+Always ask the user to supply any missing prediction horizon or weights
+for the selected objectives. You may propose starting values in the
+question adapted to the current problem's dynamics and objectives. Use the user's confirmed values and label them as initial placeholders in both the initialization script and `config.md`. Record their units or meaning and omit judgments about their adequacy.
 
 ## 2. Translate the dynamics
 
@@ -82,8 +81,11 @@ requiring a separate additive disturbance channel.
 
 Use a frozen schedule for initialization and the initial solve by default.
 Evaluate related coefficients and offsets once from the user-provided
-`x_prev`, `u_prev` (the last applied input), and any required external
-scheduling values. Ask for missing initial values. Vary only quantities
+`x_prev`, the complete `u_prev`, and any required external scheduling values.
+Assemble `u_prev` in the controller's configured input order and coordinates.
+Use the commands actually applied in the preceding interval for actuator
+channels and the controller's issued values for that interval for virtual
+channels. Ask for missing initial values. Vary only quantities
 for which the user explicitly supplies or specifies a profile. Compute each
 stage's coefficients and affine offset from the same scheduling values and
 align their pages and columns to that stage. Hold the scheduled data fixed
@@ -93,22 +95,25 @@ along a frozen horizon.
 Document the operating point and domain where approximations and any
 divisions are defined.
 
-Use Forward Euler as the default candidate for a continuous-time model.
-Always check the poles of the configured discrete model at the specified
-sample interval against the exact frozen-model pole map $z=e^{T_s\lambda}$.
-For scheduled models, check the initial schedule, the target when defined,
-and representative points across any prescribed operating range or
-forecast. Check whether discretization creates artificial growth, masks
-a real instability, or materially changes modal damping or oscillation
-frequency over the prediction horizon.
+For a continuous-time model, compare each candidate discrete pole
+$z_{\mathrm{method}}$ with its exact frozen-model pole
+$z_{\mathrm{exact}}=e^{T_s\lambda}$ at the configured sample time. Use the
+relative complex pole error
+$|z_{\mathrm{method}}-z_{\mathrm{exact}}|/|z_{\mathrm{exact}}|$.
+Check the initial schedule, the target when defined, and representative
+points across any prescribed operating range or forecast.
 
-Select a non-Forward-Euler method only when there is clear evidence that
-Forward Euler materially distorts a relevant mode at the configured sample
-time, such as the required pole-map check or authorized runtime validation.
-Do not treat a general modeling preference as sufficient evidence. An
-explicit user preference for a discretization method is hard evidence and
-may determine the choice. Document the chosen
-method, the evidence, the operating points checked, and the findings. Use
+Honor an explicitly selected discretization and report its pole errors.
+Otherwise, start with Forward Euler. If any checked pole has more than
+10% relative error, check Backward Euler using the same operating points.
+If Backward Euler also exceeds 10% for any checked pole, check Tustin.
+Select the first method that meets the threshold at every checked point.
+If Tustin also exceeds it, report the results and ask the user how to
+proceed before finalizing the discretization.
+
+Independently check for artificial growth, masked instability, and changes
+in modal damping or oscillation frequency over the prediction horizon.
+Document the method, operating points, pole errors, and findings. Use
 algebraic checks when runtime validation is outside the task scope.
 
 ## 3. Check controllability
@@ -148,16 +153,19 @@ MPC or introducing a workaround.
 Use the initialization API index to select only ingredients justified by
 the requested behavior.
 
+Initialize each configured ingredient exactly once per controller. Never
+call a second initializer for the same ingredient, including an alternative
+initializer for dynamics or terminal ingredients. Assemble all rows, weights,
+bounds, and stage profiles for an ingredient before its single call.
+
 The default output is the full state. Use an output selector for partial
-tracking. When strictly more than half of the state components have specified
-bounds, prefer `init_mpc_state_cnstr` over a custom selector for performance
-in CHRONOS. Fill each unspecified lower or upper state bound with a large
-finite limit chosen in that state's physical units, and set its corresponding
-`qv_min` or `qv_max` entry to `0.1`. This penalty applies only to invented
-bound entries; retain the usual penalty rules for specified bounds. Do not
-ask the user to approve this choice. Inform them of the invented limits and
-their values as implementation assumptions. Otherwise, use a custom signal
-to bound selected state components independently.
+tracking. Whenever the problem specifies a lower or upper bound on an
+individual state component, use `init_mpc_state_cnstr`. Never encode such
+bounds with a custom constraint, even when only one component is bounded.
+Fill each unspecified lower or upper entry with a large finite limit chosen
+for the system in that state's physical units. Set the corresponding
+`qv_min` or `qv_max` entry to `0.1` and retain the usual penalty rules for
+specified bounds. Record the added limits as implementation assumptions.
 Check which terms of each custom cost or constraint signal are active at
 initial, interior, and terminal stages. To maximize a supported linear term
 $w^\top z$, set the custom linear weight `qz = -w`.
@@ -170,7 +178,7 @@ from a constraint bound alone. Otherwise, initialize the per-component scale
 vector to ones, apply it squared in the weights, and add an example-specific
 comment identifying the quantities that would benefit from appropriate
 scaling. Do not call weights with placeholder scales normalized. Input
-increment scales are per sample, starting from the last applied input. Keep
+increment scales are per sample, starting from the complete `u_prev`. Keep
 quadratic weight matrices symmetric positive semidefinite.
 
 Keep dynamics, signals, and bounds in physical coordinates. Treat linear
@@ -205,17 +213,21 @@ For nonconvex limits, identify the affine approximation, its schedule or
 seed, and which implication its satisfaction provides. Describe the coverage
 of sampled predictions and the physical continuous motion accurately.
 
-Select terminal ingredients to match the target. Full-state feedback makes
-full-state terminal design available, while the objective determines which
-terminal components should be penalized. Preserve free terminal components.
-When tracking the full state in the same order, include a commented-out
-`mpc = init_mpc_ter_ingredients(mpc, P, true);` before the builder. Note that
-`P` must be chosen before enabling the call and `true` enables reuse of the
-tracking reference. Enable a terminal cost when the user requests one.
-Use DLQR only with suitable nominal dynamics and design weights, and record
-the operating point used to compute its fixed terminal matrix. A terminal
-design's relation to the actual stage objective needs particular attention
-when the stage cost uses input increments.
+Select terminal ingredients to match the target and preserve free terminal
+components. When tracking the full state in the same order with no enabled
+terminal cost, include a commented-out
+`mpc = init_mpc_ter_ingredients_dlqr(mpc, Qx_dlqr, Ru_dlqr, true);`
+in the costs section, with commented placeholder values for `Qx_dlqr` and
+`Ru_dlqr`. Label these as initial DLQR design weights to review before
+enabling the call.
+
+When the user requests a terminal cost, use `init_mpc_ter_ingredients` if
+they supply `P`. Otherwise use `init_mpc_ter_ingredients_dlqr`. Ask for any
+missing `Qx` or `Ru` design weight and label the confirmed values for those
+weights as initial placeholders in the script and `config.md`. Verify that
+the final dynamics page (the transition $x_{N-1}\to x_N$) and the supplied
+design weights are suitable for DLQR. Record the operating point of those
+dynamics. Check how the terminal design relates to an increment stage cost.
 
 Enable `xN_ref_is_y` only when the tracking output equals the full state in
 the same order. An explicit terminal target takes precedence. A final
@@ -225,8 +237,10 @@ Scope stability and performance claims to the analysis performed.
 ## 5. Implement shared coefficient functions and initialization
 
 Put the coefficient calculations in separate callable MATLAB functions,
-used by the initialization script and available to online callers. Every
-model helper (dynamics, output, custom cost `z`, or custom constraint `h`)
+used by the initialization script and available to online callers. Every LPV
+modeling function you create, including the helpers it calls, must be MATLAB
+Coder compatible even if it is currently called only at initialization.
+Each model helper (dynamics, output, custom cost `z`, or custom constraint `h`)
 must accept only fixed-size inputs for one stage and return one matrix per
 coefficient and one column per offset. Never accept or return horizon
 profiles in these helpers. Call each helper once for a frozen initialization.
@@ -269,14 +283,13 @@ affine constraint approximation, check that satisfying it with zero slack
 implies the claimed physical bound. Perform these checks algebraically
 when runtime validation is outside the task scope.
 
-Follow the initialization dependency order.
+Organize the initialization script in this order using MATLAB `%%` sections.
 
-1. Initialize `mpc` with `init_chronos_mpc(N)`.
-2. Register discrete dynamics or a supported continuous-model conversion.
-3. Define a replacement output when required.
-4. Register the selected costs, terminal ingredients, and bounds.
-5. Call `build_chronos_mpc` with the actual initial state, previous applied
-   input, and configured optional known inputs or rollout reference.
+1. `%% Preparations` for paths, parameters, initial conditions and schedules, and design values shared by constraints and costs.
+2. `%% CHRONOS initialization, dynamics, and outputs` for `init_chronos_mpc(N)`, the dynamics initializer, and any replacement output.
+3. `%% Constraints` for the configured bounds.
+4. `%% Costs` for the configured costs and terminal ingredients.
+5. `%% Build` for `build_chronos_mpc` with the actual initial state, complete `u_prev`, and any configured known inputs or rollout reference.
 
 Check the builder's positional arguments against its current signature.
 Supply tracking references and custom-cost known inputs at solve time.
@@ -304,7 +317,7 @@ Give the report a case-specific title and use these section headings in order.
 | Prediction model | Dynamics, scheduling variables, and shared coefficient functions with their inputs, outputs, and stage alignment. |
 | Objectives and bounds | Map problem requirements to outputs, costs, and bounds. For each critical constraint, state the physical requirement, the implemented condition, and what satisfying that condition establishes, including any assumptions about slack or sampling. |
 | Discretization and control authority | Give the discretization used, controllability or reachability findings, their conditions, and any control-path limitations. |
-| Online inputs | Give the shapes and time origins of measurements, actual previous input, references, and forecasts. Identify which inputs determine each coefficient to refresh. |
+| Online inputs | Give the shapes and time origins of measurements, the complete previous controller input, references, and forecasts. Identify which inputs determine each coefficient to refresh. |
 | Verification and limitations | State once which checks ran, including MATLAB and closed-loop execution status. For each requested closed-loop metric, give its measured value and units when available or mark it pending. |
 
 For numerical pole and rank results, identify the operating points by value
@@ -349,8 +362,9 @@ history or duplicated source inventories.
 
 Identify the solve argument for each configured reference and known input.
 Explain the effect of empty inputs, explicit zeros, and the configured
-terminal-reference rule. Tell the caller to retain the
-returned `mpc` and provide the input actually applied at the next sample.
+terminal-reference rule. Tell the caller to retain the returned `mpc` and
+assemble the complete `u_prev` at the next sample from the actuator commands
+actually applied and the virtual commands issued for the preceding interval.
 
 Before delivery, statically review the final MATLAB initialization against
 the problem equations, including signs, offsets, and units. Check dimensions
